@@ -1,0 +1,116 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ba-main-m-py08-r1
+  namespace: deployflow-test
+  labels: &id001
+    app.kubernetes.io/name: ba-main-m-py08-r1
+    app.kubernetes.io/managed-by: deployflow
+    app.kubernetes.io/instance: 2eda13fb-0a41-421c-be9e-1ee9a9ab47b0
+spec:
+  replicas: 1
+  selector:
+    matchLabels: *id001
+  template:
+    metadata:
+      labels: *id001
+      annotations:
+        deployflow.io/config-sha256: 4c291b473defd221c662be7c7493f496d142b37f601f1c8941690bc635719d7e
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+        fsGroup: 10001
+      containers:
+      - name: ba-main-m-py08-r1
+        image: ghcr.io/damibegud/m-py08-sample-window-jobs:1ce77ee88f7c971dbea8a616fb56b45f492d0b4d
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8208
+          name: http
+        envFrom:
+        - configMapRef:
+            name: ba-main-m-py08-r1-config
+        env:
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            secretKeyRef:
+              name: ba-main-m-py08-r1-redis
+              key: CELERY_BROKER_URL
+        - name: CELERY_RESULT_BACKEND
+          valueFrom:
+            secretKeyRef:
+              name: ba-main-m-py08-r1-redis
+              key: CELERY_RESULT_BACKEND
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: http
+      - name: queue-worker
+        image: ghcr.io/damibegud/m-py08-sample-window-jobs:1ce77ee88f7c971dbea8a616fb56b45f492d0b4d
+        imagePullPolicy: IfNotPresent
+        command:
+        - celery
+        - -A
+        - sample_window_jobs.worker:celery
+        - worker
+        - --loglevel=warning
+        - --concurrency=1
+        envFrom:
+        - configMapRef:
+            name: ba-main-m-py08-r1-config
+        volumeMounts:
+        - name: runtime-tmp
+          mountPath: /tmp
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          runAsGroup: 10001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        env:
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            secretKeyRef:
+              name: ba-main-m-py08-r1-redis
+              key: CELERY_BROKER_URL
+        - name: CELERY_RESULT_BACKEND
+          valueFrom:
+            secretKeyRef:
+              name: ba-main-m-py08-r1-redis
+              key: CELERY_RESULT_BACKEND
+      volumes:
+      - name: runtime-tmp
+        emptyDir:
+          sizeLimit: 64Mi
+  strategy:
+    type: Recreate
